@@ -1,0 +1,1381 @@
+
+======================================================================
+#1  [pallets/flask]
+INTRODUCING #2668: Add tip for dotenv
+  https://github.com/pallets/flask/pull/2668
+FIXING      #2827: [Fixed 2823] Checking if .env is file before prompting to install dotenv
+  https://github.com/pallets/flask/pull/2827
+FIX DIFF (source files, first 25 lines each):
+--- flask/cli.py
+@@ -584,7 +584,7 @@ def load_dotenv(path=None):
+     .. versionadded:: 1.0
+     """
+     if dotenv is None:
+-        if path or os.path.exists('.env') or os.path.exists('.flaskenv'):
++        if path or os.path.isfile('.env') or os.path.isfile('.flaskenv'):
+             click.secho(
+                 ' * Tip: There are .env files present.'
+                 ' Do "pip install python-dotenv" to use them.',
+
+======================================================================
+#2  [pallets/flask]
+INTRODUCING #3989: Async improvements
+  https://github.com/pallets/flask/pull/3989
+FIXING      #4230: Fix callback order for nested blueprints
+  https://github.com/pallets/flask/pull/4230
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/app.py
+@@ -58,17 +58,12 @@
+ from .signals import request_tearing_down
+ from .templating import DispatchingJinjaLoader
+ from .templating import Environment
+-from .typing import AfterRequestCallable
+ from .typing import BeforeFirstRequestCallable
+-from .typing import BeforeRequestCallable
+ from .typing import ResponseReturnValue
+ from .typing import TeardownCallable
+-from .typing import TemplateContextProcessorCallable
+ from .typing import TemplateFilterCallable
+ from .typing import TemplateGlobalCallable
+ from .typing import TemplateTestCallable
+-from .typing import URLDefaultCallable
+-from .typing import URLValuePreprocessorCallable
+ from .wrappers import Request
+ from .wrappers import Response
+ 
+@@ -745,20 +740,21 @@ def update_template_context(self, context: dict) -> None:
+         :param context: the context as a dictionary that is updated in place
+                         to add extra variables.
+         """
+-        funcs: t.Iterable[
+-            TemplateContextProcessorCallable
+-        ] = self.template_context_processors[None]
+
+======================================================================
+#3  [pallets/flask]
+INTRODUCING #5127: Split the App and Blueprint into Sansio and IO parts
+  https://github.com/pallets/flask/pull/5127
+FIXING      #6096: Fix `.partition(":")` usage on potential IPv6 addresses
+  https://github.com/pallets/flask/pull/6096
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/app.py
+@@ -12,6 +12,7 @@
+ from itertools import chain
+ from types import TracebackType
+ from urllib.parse import quote as _url_quote
++from urllib.parse import urlsplit
+ 
+ import click
+ from werkzeug.datastructures import Headers
+@@ -721,7 +722,9 @@ def run(
+         sn_host = sn_port = None
+ 
+         if server_name:
+-            sn_host, _, sn_port = server_name.partition(":")
++            server_url = urlsplit(f"//{server_name}")
++            sn_host = server_url.hostname
++            sn_port = server_url.port
+ 
+         if not host:
+             if sn_host:
+@@ -731,8 +734,8 @@ def run(
+ 
+         if port or port == 0:
+             port = int(port)
+-        elif sn_port:
+-            port = int(sn_port)
+--- src/flask/testing.py
+@@ -177,7 +177,7 @@ def session_transaction(
+             app.session_interface.save_session(app, sess, resp)
+ 
+         self._update_cookies_from_response(
+-            ctx.request.host.partition(":")[0],
++            urlsplit(ctx.request.host_url).hostname or "localhost",
+             ctx.request.path,
+             resp.headers.getlist("Set-Cookie"),
+         )
+
+======================================================================
+#4  [pallets/flask]
+INTRODUCING #2031: make use of range requests if available in werkzeug
+  https://github.com/pallets/flask/pull/2031
+FIXING      #2527: Fix ValueError for some invalid Range requests
+  https://github.com/pallets/flask/pull/2527
+FIX DIFF (source files, first 25 lines each):
+--- flask/helpers.py
+@@ -591,7 +591,8 @@ def send_file(filename_or_fp, mimetype=None, as_attachment=False,
+                 rv = rv.make_conditional(request, accept_ranges=True,
+                                          complete_length=fsize)
+             except RequestedRangeNotSatisfiable:
+-                file.close()
++                if file is not None:
++                    file.close()
+                 raise
+         else:
+             rv = rv.make_conditional(request)
+
+======================================================================
+#5  [pallets/flask]
+INTRODUCING #3973: Typing
+  https://github.com/pallets/flask/pull/3973
+FIXING      #4230: Fix callback order for nested blueprints
+  https://github.com/pallets/flask/pull/4230
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/app.py
+@@ -58,17 +58,12 @@
+ from .signals import request_tearing_down
+ from .templating import DispatchingJinjaLoader
+ from .templating import Environment
+-from .typing import AfterRequestCallable
+ from .typing import BeforeFirstRequestCallable
+-from .typing import BeforeRequestCallable
+ from .typing import ResponseReturnValue
+ from .typing import TeardownCallable
+-from .typing import TemplateContextProcessorCallable
+ from .typing import TemplateFilterCallable
+ from .typing import TemplateGlobalCallable
+ from .typing import TemplateTestCallable
+-from .typing import URLDefaultCallable
+-from .typing import URLValuePreprocessorCallable
+ from .wrappers import Request
+ from .wrappers import Response
+ 
+@@ -745,20 +740,21 @@ def update_template_context(self, context: dict) -> None:
+         :param context: the context as a dictionary that is updated in place
+                         to add extra variables.
+         """
+-        funcs: t.Iterable[
+-            TemplateContextProcessorCallable
+-        ] = self.template_context_processors[None]
+
+======================================================================
+#6  [psf/requests]
+INTRODUCING #1498: Wrap IncompleteRead in ChunkedEncodingError.
+  https://github.com/psf/requests/pull/1498
+FIXING      #5087: #4965 Fix
+  https://github.com/psf/requests/pull/5087
+FIX DIFF (source files, first 25 lines each):
+--- requests/models.py
+@@ -640,6 +640,10 @@ def __init__(self):
+         #: is a response.
+         self.request = None
+ 
++        #: If there was an error in the processing of content,
++        #: then save the error that would return the same error when you re-appeal.
++        self._error = None
++
+     def __enter__(self):
+         return self
+ 
+@@ -749,12 +753,21 @@ def generate():
+                 try:
+                     for chunk in self.raw.stream(chunk_size, decode_content=True):
+                         yield chunk
++
+                 except ProtocolError as e:
+-                    raise ChunkedEncodingError(e)
++                    self._error = ChunkedEncodingError(e)
++
+                 except DecodeError as e:
+-                    raise ContentDecodingError(e)
++                    self._error = ContentDecodingError(e)
++
+                 except ReadTimeoutError as e:
+
+======================================================================
+#7  [psf/requests]
+INTRODUCING #6154: Add validation for header name
+  https://github.com/psf/requests/pull/6154
+FIXING      #6574: Fix missing space in error message
+  https://github.com/psf/requests/pull/6574
+FIX DIFF (source files, first 25 lines each):
+--- src/requests/utils.py
+@@ -1051,7 +1051,7 @@ def _validate_header_part(header, header_part, header_validator_index):
+     if not validator.match(header_part):
+         header_kind = "name" if header_validator_index == 0 else "value"
+         raise InvalidHeader(
+-            f"Invalid leading whitespace, reserved character(s), or return"
++            f"Invalid leading whitespace, reserved character(s), or return "
+             f"character(s) in header {header_kind}: {header_part!r}"
+         )
+ 
+
+======================================================================
+#8  [psf/requests]
+INTRODUCING #2382: catch exception more specifically
+  https://github.com/psf/requests/pull/2382
+FIXING      #5810: Throw value error when serializing JSON object with NaN value
+  https://github.com/psf/requests/pull/5810
+FIX DIFF (source files, first 25 lines each):
+--- requests/exceptions.py
+@@ -25,6 +25,10 @@ def __init__(self, *args, **kwargs):
+         super(RequestException, self).__init__(*args, **kwargs)
+ 
+ 
++class InvalidJSONError(RequestException):
++    """A JSON error occurred."""
++
++
+ class HTTPError(RequestException):
+     """An HTTP error occurred."""
+ 
+--- requests/models.py
+@@ -29,7 +29,7 @@
+ from .cookies import cookiejar_from_dict, get_cookie_header, _copy_cookie_jar
+ from .exceptions import (
+     HTTPError, MissingSchema, InvalidURL, ChunkedEncodingError,
+-    ContentDecodingError, ConnectionError, StreamConsumedError)
++    ContentDecodingError, ConnectionError, StreamConsumedError, InvalidJSONError)
+ from ._internal_utils import to_native_string, unicode_is_ascii
+ from .utils import (
+     guess_filename, get_auth_from_url, requote_uri,
+@@ -466,7 +466,12 @@ def prepare_body(self, data, files, json=None):
+             # urllib3 requires a bytes-like body. Python 2's json.dumps
+             # provides this natively, but Python 3 gives a Unicode string.
+             content_type = 'application/json'
+-            body = complexjson.dumps(json)
++
++            try:
++              body = complexjson.dumps(json, allow_nan=False)
++            except ValueError as ve:
++              raise InvalidJSONError(ve, request=self)
++
+             if not isinstance(body, bytes):
+                 body = body.encode('utf-8')
+ 
+
+======================================================================
+#9  [psf/requests]
+INTRODUCING #1816: Re-raise DecodeError
+  https://github.com/psf/requests/pull/1816
+FIXING      #5087: #4965 Fix
+  https://github.com/psf/requests/pull/5087
+FIX DIFF (source files, first 25 lines each):
+--- requests/models.py
+@@ -640,6 +640,10 @@ def __init__(self):
+         #: is a response.
+         self.request = None
+ 
++        #: If there was an error in the processing of content,
++        #: then save the error that would return the same error when you re-appeal.
++        self._error = None
++
+     def __enter__(self):
+         return self
+ 
+@@ -749,12 +753,21 @@ def generate():
+                 try:
+                     for chunk in self.raw.stream(chunk_size, decode_content=True):
+                         yield chunk
++
+                 except ProtocolError as e:
+-                    raise ChunkedEncodingError(e)
++                    self._error = ChunkedEncodingError(e)
++
+                 except DecodeError as e:
+-                    raise ContentDecodingError(e)
++                    self._error = ContentDecodingError(e)
++
+                 except ReadTimeoutError as e:
+
+======================================================================
+#10  [psf/requests]
+INTRODUCING #1440: unquote double-quotes cookie values
+  https://github.com/psf/requests/pull/1440
+FIXING      #1643: fix: check 'cookie.value' before actions
+  https://github.com/psf/requests/pull/1643
+FIX DIFF (source files, first 25 lines each):
+--- requests/cookies.py
+@@ -264,7 +264,7 @@ def __delitem__(self, name):
+         remove_cookie_by_name(self, name)
+ 
+     def set_cookie(self, cookie, *args, **kwargs):
+-        if cookie.value.startswith('"') and cookie.value.endswith('"'):
++        if cookie.value is not None and cookie.value.startswith('"') and cookie.value.endswith('"'):
+             cookie.value = cookie.value.replace('\\"', '')
+         return super(RequestsCookieJar, self).set_cookie(cookie, *args, **kwargs)
+ 
+
+======================================================================
+#11  [pallets/flask]
+INTRODUCING #2414: FLASK_APP doesn't require .py extension for local packages
+  https://github.com/pallets/flask/pull/2414
+FIXING      #2963: Fix #2961：ignore colon followed by slash when split app_import_path
+  https://github.com/pallets/flask/pull/2963
+FIX DIFF (source files, first 25 lines each):
+--- flask/cli.py
+@@ -369,7 +369,7 @@ def load_app(self):
+             app = call_factory(self, self.create_app)
+         else:
+             if self.app_import_path:
+-                path, name = (self.app_import_path.split(':', 1) + [None])[:2]
++                path, name = (re.split(r':(?![\\/])', self.app_import_path, 1) + [None])[:2]
+                 import_name = prepare_import(path)
+                 app = locate_app(self, import_name, name)
+             else:
+
+======================================================================
+#12  [pallets/flask]
+INTRODUCING #2430: make_test_environ_builder: use url_scheme from path if provided
+  https://github.com/pallets/flask/pull/2430
+FIXING      #3232: Convert make_test_environ_builder into class (fixes #3207)
+  https://github.com/pallets/flask/pull/3232
+FIX DIFF (source files, first 25 lines each):
+--- flask/app.py
+@@ -2359,9 +2359,9 @@ def test_request_context(self, *args, **kwargs):
+         :param kwargs: other keyword arguments passed to
+             :class:`~werkzeug.test.EnvironBuilder`.
+         """
+-        from flask.testing import make_test_environ_builder
++        from flask.testing import EnvironBuilder
+ 
+-        builder = make_test_environ_builder(self, *args, **kwargs)
++        builder = EnvironBuilder(self, *args, **kwargs)
+ 
+         try:
+             return self.request_context(builder.get_environ())
+--- flask/testing.py
+@@ -9,8 +9,9 @@
+     :copyright: © 2010 by the Pallets team.
+     :license: BSD, see LICENSE for more details.
+ """
+-
++import warnings
+ import werkzeug
++import werkzeug.test
+ from contextlib import contextmanager
+ 
+ from click.testing import CliRunner
+@@ -21,11 +22,9 @@
+ from werkzeug.urls import url_parse
+ 
+ 
+-def make_test_environ_builder(
+-    app, path="/", base_url=None, subdomain=None, url_scheme=None, *args, **kwargs
+-):
+-    """Create a :class:`~werkzeug.test.EnvironBuilder`, taking some
+-    defaults from the application.
++class EnvironBuilder(werkzeug.test.EnvironBuilder):
++    """An :class:`~werkzeug.test.EnvironBuilder`, that takes defaults from the
++    application.
+ 
+     :param app: The Flask application to configure the environment from.
+
+======================================================================
+#13  [pallets/flask]
+INTRODUCING #3709: Common API Between Flask + Blueprint
+  https://github.com/pallets/flask/pull/3709
+FIXING      #4560: Fix old behavior in `register_error_handler()`
+  https://github.com/pallets/flask/pull/4560
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/scaffold.py
+@@ -697,22 +697,7 @@ def register_error_handler(
+ 
+         .. versionadded:: 0.7
+         """
+-        if isinstance(code_or_exception, HTTPException):  # old broken behavior
+-            raise ValueError(
+-                "Tried to register a handler for an exception instance"
+-                f" {code_or_exception!r}. Handlers can only be"
+-                " registered for exception classes or HTTP error codes."
+-            )
+-
+-        try:
+-            exc_class, code = self._get_exc_class_and_code(code_or_exception)
+-        except KeyError:
+-            raise KeyError(
+-                f"'{code_or_exception}' is not a recognized HTTP error"
+-                " code. Use a subclass of HTTPException with that code"
+-                " instead."
+-            ) from None
+-
++        exc_class, code = self._get_exc_class_and_code(code_or_exception)
+         self.error_handler_spec[None][code][exc_class] = f
+ 
+     @staticmethod
+@@ -727,14 +712,32 @@ def _get_exc_class_and_code(
+
+======================================================================
+#14  [pallets/flask]
+INTRODUCING #5071: use postponed evaluation of annotations
+  https://github.com/pallets/flask/pull/5071
+FIXING      #5389: Fix jinja_loader typehint
+  https://github.com/pallets/flask/pull/5389
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/sansio/scaffold.py
+@@ -9,6 +9,7 @@
+ from functools import update_wrapper
+ 
+ import click
++from jinja2 import BaseLoader
+ from jinja2 import FileSystemLoader
+ from werkzeug.exceptions import default_exceptions
+ from werkzeug.exceptions import HTTPException
+@@ -272,7 +273,7 @@ def static_url_path(self, value: str | None) -> None:
+         self._static_url_path = value
+ 
+     @cached_property
+-    def jinja_loader(self) -> FileSystemLoader | None:
++    def jinja_loader(self) -> BaseLoader | None:
+         """The Jinja loader for this object's templates. By default this
+         is a class :class:`jinja2.loaders.FileSystemLoader` to
+         :attr:`template_folder` if it is set.
+
+======================================================================
+#15  [pallets/flask]
+INTRODUCING #5101: update werkzeug to >=2.3.3
+  https://github.com/pallets/flask/pull/5101
+FIXING      #6096: Fix `.partition(":")` usage on potential IPv6 addresses
+  https://github.com/pallets/flask/pull/6096
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/app.py
+@@ -12,6 +12,7 @@
+ from itertools import chain
+ from types import TracebackType
+ from urllib.parse import quote as _url_quote
++from urllib.parse import urlsplit
+ 
+ import click
+ from werkzeug.datastructures import Headers
+@@ -721,7 +722,9 @@ def run(
+         sn_host = sn_port = None
+ 
+         if server_name:
+-            sn_host, _, sn_port = server_name.partition(":")
++            server_url = urlsplit(f"//{server_name}")
++            sn_host = server_url.hostname
++            sn_port = server_url.port
+ 
+         if not host:
+             if sn_host:
+@@ -731,8 +734,8 @@ def run(
+ 
+         if port or port == 0:
+             port = int(port)
+-        elif sn_port:
+-            port = int(sn_port)
+--- src/flask/testing.py
+@@ -177,7 +177,7 @@ def session_transaction(
+             app.session_interface.save_session(app, sess, resp)
+ 
+         self._update_cookies_from_response(
+-            ctx.request.host.partition(":")[0],
++            urlsplit(ctx.request.host_url).hostname or "localhost",
+             ctx.request.path,
+             resp.headers.getlist("Set-Cookie"),
+         )
+
+======================================================================
+#16  [psf/requests]
+INTRODUCING #3865: Allow use of 'no_proxy' in the proxies argument
+  https://github.com/psf/requests/pull/3865
+FIXING      #4052: Fix regression in API caused by commit 85400d8d6751071ef78f042d1efa72…
+  https://github.com/psf/requests/pull/4052
+FIX DIFF (source files, first 25 lines each):
+--- requests/utils.py
+@@ -684,7 +684,7 @@ def should_bypass_proxies(url, no_proxy):
+     return False
+ 
+ 
+-def get_environ_proxies(url, no_proxy):
++def get_environ_proxies(url, no_proxy=None):
+     """
+     Return a dict of environment proxies.
+ 
+
+======================================================================
+#17  [psf/requests]
+INTRODUCING #3185: Support ALL_PROXY environment variable
+  https://github.com/psf/requests/pull/3185
+FIXING      #3526: Fixed bug to give scheme proxy priority over "all"
+  https://github.com/psf/requests/pull/3526
+FIX DIFF (source files, first 25 lines each):
+--- requests/utils.py
+@@ -620,10 +620,10 @@ def select_proxy(url, proxies):
+         return proxies.get('all', proxies.get(urlparts.scheme))
+ 
+     proxy_keys = [
+-        'all://' + urlparts.hostname,
+-        'all',
+         urlparts.scheme + '://' + urlparts.hostname,
+         urlparts.scheme,
++        'all://' + urlparts.hostname,
++        'all',
+     ]
+     proxy = None
+     for proxy_key in proxy_keys:
+
+======================================================================
+#18  [pallets/flask]
+INTRODUCING #2416: Add .env support
+  https://github.com/pallets/flask/pull/2416
+FIXING      #2939: Fix #2937: Ensure the consistency in load_dotenv's return type
+  https://github.com/pallets/flask/pull/2939
+FIX DIFF (source files, first 25 lines each):
+--- flask/cli.py
+@@ -598,6 +598,10 @@ def load_dotenv(path=None):
+     :param path: Load the file at this location instead of searching.
+     :return: ``True`` if a file was loaded.
+ 
++    .. versionchanged:: 1.1.0
++        Returns ``False`` when python-dotenv is not installed, or when
++        the given path isn't a file.
++
+     .. versionadded:: 1.0
+     """
+     if dotenv is None:
+@@ -607,10 +611,16 @@ def load_dotenv(path=None):
+                 ' Do "pip install python-dotenv" to use them.',
+                 fg="yellow",
+             )
+-        return
+ 
++        return False
++
++    # if the given path specifies the actual file then return True,
++    # else False
+     if path is not None:
+-        return dotenv.load_dotenv(path)
++        if os.path.isfile(path):
++            return dotenv.load_dotenv(path)
+
+======================================================================
+#19  [pallets/flask]
+INTRODUCING #4420: cli: use importlib.metadata instead of pkg_resources
+  https://github.com/pallets/flask/pull/4420
+FIXING      #4572: Fix linting error (issue: #4570).
+  https://github.com/pallets/flask/pull/4572
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/cli.py
+@@ -9,6 +9,8 @@
+ from operator import attrgetter
+ from threading import Lock
+ from threading import Thread
++from typing import Any
++from typing import TYPE_CHECKING
+ 
+ import click
+ from werkzeug.utils import import_string
+@@ -36,7 +38,12 @@
+     # We technically have importlib.metadata on 3.8+,
+     # but the API changed in 3.10, so use the backport
+     # for consistency.
+-    import importlib_metadata as metadata  # type: ignore
++    if TYPE_CHECKING:
++        metadata: Any
++    else:
++        # we do this to avoid a version dependent mypy error
++        # because importlib_metadata is not installed in python3.10+
++        import importlib_metadata as metadata
+ 
+ 
+ class NoAppException(click.UsageError):
+
+======================================================================
+#20  [psf/requests]
+INTRODUCING #6091: Remove support for Python 2.7, 3.6 and Pypy3.6
+  https://github.com/psf/requests/pull/6091
+FIXING      #6333: fix: Remove '<4' from python_requires
+  https://github.com/psf/requests/pull/6333
+FIX DIFF (source files, first 25 lines each):
+--- setup.py
+@@ -94,7 +94,7 @@ def run_tests(self):
+     package_data={"": ["LICENSE", "NOTICE"]},
+     package_dir={"requests": "requests"},
+     include_package_data=True,
+-    python_requires=">=3.7, <4",
++    python_requires=">=3.7",
+     install_requires=requires,
+     license=about["__license__"],
+     zip_safe=False,
+
+======================================================================
+#21  [psf/requests]
+INTRODUCING #909: Use a JSON-specific encoding detection when no encoding has been specified
+  https://github.com/psf/requests/pull/909
+FIXING      #3179: Fix TypeError when get json-encoded content of a response
+  https://github.com/psf/requests/pull/3179
+FIX DIFF (source files, first 25 lines each):
+--- requests/models.py
+@@ -792,7 +792,7 @@ def json(self, **kwargs):
+         :param \*\*kwargs: Optional arguments that ``json.loads`` takes.
+         """
+ 
+-        if not self.encoding and len(self.content) > 3:
++        if not self.encoding and self.content and len(self.content) > 3:
+             # No encoding set. JSON RFC 4627 section 3 states we should expect
+             # UTF-8, -16 or -32. Detect which one to use; If the detection or
+             # decoding fails, fall back to `self.text` (using chardet to make
+
+======================================================================
+#22  [pallets/flask]
+INTRODUCING #4283: use exception chaining
+  https://github.com/pallets/flask/pull/4283
+FIXING      #4560: Fix old behavior in `register_error_handler()`
+  https://github.com/pallets/flask/pull/4560
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/scaffold.py
+@@ -697,22 +697,7 @@ def register_error_handler(
+ 
+         .. versionadded:: 0.7
+         """
+-        if isinstance(code_or_exception, HTTPException):  # old broken behavior
+-            raise ValueError(
+-                "Tried to register a handler for an exception instance"
+-                f" {code_or_exception!r}. Handlers can only be"
+-                " registered for exception classes or HTTP error codes."
+-            )
+-
+-        try:
+-            exc_class, code = self._get_exc_class_and_code(code_or_exception)
+-        except KeyError:
+-            raise KeyError(
+-                f"'{code_or_exception}' is not a recognized HTTP error"
+-                " code. Use a subclass of HTTPException with that code"
+-                " instead."
+-            ) from None
+-
++        exc_class, code = self._get_exc_class_and_code(code_or_exception)
+         self.error_handler_spec[None][code][exc_class] = f
+ 
+     @staticmethod
+@@ -727,14 +712,32 @@ def _get_exc_class_and_code(
+
+======================================================================
+#23  [psf/requests]
+INTRODUCING #1808: Fixes #1805
+  https://github.com/psf/requests/pull/1808
+FIXING      #3591: Fix RequestsCookieJar specific update call
+  https://github.com/psf/requests/pull/3591
+FIX DIFF (source files, first 25 lines each):
+--- requests/sessions.py
+@@ -156,7 +156,7 @@ def resolve_redirects(self, resp, req, stream=False, timeout=None,
+             # in the new request. Because we've mutated our copied prepared
+             # request, use the old one that we haven't yet touched.
+             extract_cookies_to_jar(prepared_request._cookies, req, resp.raw)
+-            prepared_request._cookies.update(self.cookies)
++            merge_cookies(prepared_request._cookies, self.cookies)
+             prepared_request.prepare_cookies(prepared_request._cookies)
+ 
+             # Rebuild auth and proxy information.
+
+======================================================================
+#24  [psf/requests]
+INTRODUCING #2317: Use to_native_string instead of builtin_str
+  https://github.com/psf/requests/pull/2317
+FIXING      #3969: fix handle of non-ascii location on redirects issue #3888
+  https://github.com/psf/requests/pull/3969
+FIX DIFF (source files, first 25 lines each):
+--- requests/sessions.py
+@@ -12,7 +12,7 @@
+ from datetime import datetime
+ 
+ from .auth import _basic_auth_str
+-from .compat import cookielib, OrderedDict, urljoin, urlparse
++from .compat import cookielib, is_py3, OrderedDict, urljoin, urlparse
+ from .cookies import (
+     cookiejar_from_dict, extract_cookies_to_jar, RequestsCookieJar, merge_cookies)
+ from .models import Request, PreparedRequest, DEFAULT_REDIRECT_LIMIT
+@@ -90,7 +90,16 @@ class SessionRedirectMixin(object):
+     def get_redirect_target(self, resp):
+         """Receives a Response. Returns a redirect URI or ``None``"""
+         if resp.is_redirect:
+-            return resp.headers['location']
++            location = resp.headers['location']
++            # Currently the underlying http module on py3 decode headers
++            # in latin1, but empirical evidence suggests that latin1 is very
++            # rarely used with non-ASCII characters in HTTP headers.
++            # It is more likely to get UTF8 header rather than latin1.
++            # This causes incorrect handling of UTF8 encoded location headers.
++            # To solve this, we re-encode the location in latin1.
++            if is_py3:
++                location = location.encode('latin1')
++            return to_native_string(location, 'utf8')
+         return None
+
+======================================================================
+#25  [psf/requests]
+INTRODUCING #818: improve top-level docstring
+  https://github.com/psf/requests/pull/818
+FIXING      #4987: [fix] fix failing doctests in requests/*
+  https://github.com/psf/requests/pull/4987
+FIX DIFF (source files, first 25 lines each):
+--- requests/__init__.py
+@@ -9,14 +9,14 @@
+ Requests HTTP Library
+ ~~~~~~~~~~~~~~~~~~~~~
+ 
+-Requests is an HTTP library, written in Python, for human beings. Basic GET
+-usage:
++Requests is an HTTP library, written in Python, for human beings.
++Basic GET usage:
+ 
+    >>> import requests
+    >>> r = requests.get('https://www.python.org')
+    >>> r.status_code
+    200
+-   >>> 'Python is a programming language' in r.content
++   >>> b'Python is a programming language' in r.content
+    True
+ 
+ ... or POST:
+@@ -27,8 +27,8 @@
+    {
+      ...
+      "form": {
+-       "key2": "value2",
+-       "key1": "value1"
++       "key1": "value1",
+--- requests/api.py
+@@ -50,6 +50,7 @@ def request(method, url, **kwargs):
+ 
+       >>> import requests
+       >>> req = requests.request('GET', 'https://httpbin.org/get')
++      >>> req
+       <Response [200]>
+     """
+ 
+--- requests/models.py
+@@ -280,6 +280,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+       >>> import requests
+       >>> req = requests.Request('GET', 'https://httpbin.org/get')
+       >>> r = req.prepare()
++      >>> r
+       <PreparedRequest [GET]>
+ 
+       >>> s = requests.Session()
+--- requests/sessions.py
+@@ -354,7 +354,7 @@ class Session(SessionRedirectMixin):
+     Or as a context manager::
+ 
+       >>> with requests.Session() as s:
+-      >>>     s.get('https://httpbin.org/get')
++      ...     s.get('https://httpbin.org/get')
+       <Response [200]>
+     """
+ 
+--- requests/status_codes.py
+@@ -4,7 +4,7 @@
+ The ``codes`` object defines a mapping from common names for HTTP statuses
+ to their numerical codes, accessible either as attributes or as dictionary
+ items.
+-
++>>> import requests
+ >>> requests.codes['temporary_redirect']
+ 307
+ >>> requests.codes.teapot
+--- requests/utils.py
+@@ -267,6 +267,8 @@ def from_key_val_list(value):
+         >>> from_key_val_list([('key', 'val')])
+         OrderedDict([('key', 'val')])
+         >>> from_key_val_list('string')
++        Traceback (most recent call last):
++        ...
+         ValueError: cannot encode objects that are not 2-tuples
+         >>> from_key_val_list({'key': 'val'})
+         OrderedDict([('key', 'val')])
+@@ -293,7 +295,9 @@ def to_key_val_list(value):
+         >>> to_key_val_list({'key': 'val'})
+         [('key', 'val')]
+         >>> to_key_val_list('string')
+-        ValueError: cannot encode objects that are not 2-tuples.
++        Traceback (most recent call last):
++        ...
++        ValueError: cannot encode objects that are not 2-tuples
+ 
+     :rtype: list
+     """
+
+======================================================================
+#26  [pallets/flask]
+INTRODUCING #5157: Python 3.12 compatibility
+  https://github.com/pallets/flask/pull/5157
+FIXING      #5161: fix use of `importlib.util.find_spec`
+  https://github.com/pallets/flask/pull/5161
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/helpers.py
+@@ -575,13 +575,20 @@ def get_root_path(import_name: str) -> str:
+         return os.path.dirname(os.path.abspath(mod.__file__))
+ 
+     # Next attempt: check the loader.
+-    spec = importlib.util.find_spec(import_name)
+-    loader = spec.loader if spec is not None else None
++    try:
++        spec = importlib.util.find_spec(import_name)
++
++        if spec is None:
++            raise ValueError
++    except (ImportError, ValueError):
++        loader = None
++    else:
++        loader = spec.loader
+ 
+     # Loader does not exist or we're referring to an unloaded main
+     # module or a main module without path (interactive sessions), go
+     # with the current working directory.
+-    if loader is None or import_name == "__main__":
++    if loader is None:
+         return os.getcwd()
+ 
+     if hasattr(loader, "get_filename"):
+--- src/flask/scaffold.py
+@@ -779,31 +779,6 @@ def _endpoint_from_view_func(view_func: t.Callable) -> str:
+     return view_func.__name__
+ 
+ 
+-def _matching_loader_thinks_module_is_package(loader, mod_name):
+-    """Attempt to figure out if the given name is a package or a module.
+-
+-    :param: loader: The loader that handled the name.
+-    :param mod_name: The name of the package or module.
+-    """
+-    # Use loader.is_package if it's available.
+-    if hasattr(loader, "is_package"):
+-        return loader.is_package(mod_name)
+-
+-    cls = type(loader)
+-
+-    # NamespaceLoader doesn't implement is_package, but all names it
+-    # loads must be packages.
+-    if cls.__module__ == "_frozen_importlib" and cls.__name__ == "NamespaceLoader":
+-        return True
+-
+-    # Otherwise we need to fail with an error that explains what went
+-    # wrong.
+-    raise AttributeError(
+-        f"'{cls.__name__}.is_package()' must be implemented for PEP 302"
+
+======================================================================
+#27  [pallets/flask]
+INTRODUCING #1848: Add version switch to flask cli
+  https://github.com/pallets/flask/pull/1848
+FIXING      #2825: Fixes issue #2824 flask --version
+  https://github.com/pallets/flask/pull/2825
+FIX DIFF (source files, first 25 lines each):
+--- flask/cli.py
+@@ -14,6 +14,7 @@
+ import ast
+ import inspect
+ import os
++import platform
+ import re
+ import ssl
+ import sys
+@@ -259,10 +260,16 @@ def locate_app(script_info, module_name, app_name, raise_if_not_found=True):
+ def get_version(ctx, param, value):
+     if not value or ctx.resilient_parsing:
+         return
+-    message = 'Flask %(version)s\nPython %(python_version)s'
++    import werkzeug
++    message = (
++        'Python %(python)s\n'
++        'Flask %(flask)s\n'
++        'Werkzeug %(werkzeug)s'
++    )
+     click.echo(message % {
+-        'version': __version__,
+-        'python_version': sys.version,
++        'python': platform.python_version(),
++        'flask': __version__,
++        'werkzeug': werkzeug.__version__,
+
+======================================================================
+#28  [psf/requests]
+INTRODUCING #1846: get_netrc_auth should handle os.path.expanduser failing
+  https://github.com/psf/requests/pull/1846
+FIXING      #6963: fix CVE 2024 47081: manual url parsing leads to netloc credentials leak
+  https://github.com/psf/requests/pull/6963
+FIX DIFF (source files, first 25 lines each):
+--- src/requests/utils.py
+@@ -219,14 +219,7 @@ def get_netrc_auth(url, raise_errors=False):
+         netrc_path = None
+ 
+         for f in netrc_locations:
+-            try:
+-                loc = os.path.expanduser(f)
+-            except KeyError:
+-                # os.path.expanduser can fail when $HOME is undefined and
+-                # getpwuid fails. See https://bugs.python.org/issue20164 &
+-                # https://github.com/psf/requests/issues/1846
+-                return
+-
++            loc = os.path.expanduser(f)
+             if os.path.exists(loc):
+                 netrc_path = loc
+                 break
+
+======================================================================
+#29  [psf/requests]
+INTRODUCING #833: Fixes #817.
+  https://github.com/psf/requests/pull/833
+FIXING      #4987: [fix] fix failing doctests in requests/*
+  https://github.com/psf/requests/pull/4987
+FIX DIFF (source files, first 25 lines each):
+--- requests/__init__.py
+@@ -9,14 +9,14 @@
+ Requests HTTP Library
+ ~~~~~~~~~~~~~~~~~~~~~
+ 
+-Requests is an HTTP library, written in Python, for human beings. Basic GET
+-usage:
++Requests is an HTTP library, written in Python, for human beings.
++Basic GET usage:
+ 
+    >>> import requests
+    >>> r = requests.get('https://www.python.org')
+    >>> r.status_code
+    200
+-   >>> 'Python is a programming language' in r.content
++   >>> b'Python is a programming language' in r.content
+    True
+ 
+ ... or POST:
+@@ -27,8 +27,8 @@
+    {
+      ...
+      "form": {
+-       "key2": "value2",
+-       "key1": "value1"
++       "key1": "value1",
+--- requests/api.py
+@@ -50,6 +50,7 @@ def request(method, url, **kwargs):
+ 
+       >>> import requests
+       >>> req = requests.request('GET', 'https://httpbin.org/get')
++      >>> req
+       <Response [200]>
+     """
+ 
+--- requests/models.py
+@@ -280,6 +280,7 @@ class PreparedRequest(RequestEncodingMixin, RequestHooksMixin):
+       >>> import requests
+       >>> req = requests.Request('GET', 'https://httpbin.org/get')
+       >>> r = req.prepare()
++      >>> r
+       <PreparedRequest [GET]>
+ 
+       >>> s = requests.Session()
+--- requests/sessions.py
+@@ -354,7 +354,7 @@ class Session(SessionRedirectMixin):
+     Or as a context manager::
+ 
+       >>> with requests.Session() as s:
+-      >>>     s.get('https://httpbin.org/get')
++      ...     s.get('https://httpbin.org/get')
+       <Response [200]>
+     """
+ 
+--- requests/status_codes.py
+@@ -4,7 +4,7 @@
+ The ``codes`` object defines a mapping from common names for HTTP statuses
+ to their numerical codes, accessible either as attributes or as dictionary
+ items.
+-
++>>> import requests
+ >>> requests.codes['temporary_redirect']
+ 307
+ >>> requests.codes.teapot
+--- requests/utils.py
+@@ -267,6 +267,8 @@ def from_key_val_list(value):
+         >>> from_key_val_list([('key', 'val')])
+         OrderedDict([('key', 'val')])
+         >>> from_key_val_list('string')
++        Traceback (most recent call last):
++        ...
+         ValueError: cannot encode objects that are not 2-tuples
+         >>> from_key_val_list({'key': 'val'})
+         OrderedDict([('key', 'val')])
+@@ -293,7 +295,9 @@ def to_key_val_list(value):
+         >>> to_key_val_list({'key': 'val'})
+         [('key', 'val')]
+         >>> to_key_val_list('string')
+-        ValueError: cannot encode objects that are not 2-tuples.
++        Traceback (most recent call last):
++        ...
++        ValueError: cannot encode objects that are not 2-tuples
+ 
+     :rtype: list
+     """
+
+======================================================================
+#30  [pallets/flask]
+INTRODUCING #3971: Move get_root_path back to flask.helpers
+  https://github.com/pallets/flask/pull/3971
+FIXING      #5161: fix use of `importlib.util.find_spec`
+  https://github.com/pallets/flask/pull/5161
+FIX DIFF (source files, first 25 lines each):
+--- src/flask/helpers.py
+@@ -575,13 +575,20 @@ def get_root_path(import_name: str) -> str:
+         return os.path.dirname(os.path.abspath(mod.__file__))
+ 
+     # Next attempt: check the loader.
+-    spec = importlib.util.find_spec(import_name)
+-    loader = spec.loader if spec is not None else None
++    try:
++        spec = importlib.util.find_spec(import_name)
++
++        if spec is None:
++            raise ValueError
++    except (ImportError, ValueError):
++        loader = None
++    else:
++        loader = spec.loader
+ 
+     # Loader does not exist or we're referring to an unloaded main
+     # module or a main module without path (interactive sessions), go
+     # with the current working directory.
+-    if loader is None or import_name == "__main__":
++    if loader is None:
+         return os.getcwd()
+ 
+     if hasattr(loader, "get_filename"):
+--- src/flask/scaffold.py
+@@ -779,31 +779,6 @@ def _endpoint_from_view_func(view_func: t.Callable) -> str:
+     return view_func.__name__
+ 
+ 
+-def _matching_loader_thinks_module_is_package(loader, mod_name):
+-    """Attempt to figure out if the given name is a package or a module.
+-
+-    :param: loader: The loader that handled the name.
+-    :param mod_name: The name of the package or module.
+-    """
+-    # Use loader.is_package if it's available.
+-    if hasattr(loader, "is_package"):
+-        return loader.is_package(mod_name)
+-
+-    cls = type(loader)
+-
+-    # NamespaceLoader doesn't implement is_package, but all names it
+-    # loads must be packages.
+-    if cls.__module__ == "_frozen_importlib" and cls.__name__ == "NamespaceLoader":
+-        return True
+-
+-    # Otherwise we need to fail with an error that explains what went
+-    # wrong.
+-    raise AttributeError(
+-        f"'{cls.__name__}.is_package()' must be implemented for PEP 302"
+
+======================================================================
+#31  [pallets/flask]
+INTRODUCING #1291: Fixed and intuitivized exception handling
+  https://github.com/pallets/flask/pull/1291
+FIXING      #2350: show nice message when registering error handler for unknown code
+  https://github.com/pallets/flask/pull/2350
+FIX DIFF (source files, first 25 lines each):
+--- flask/app.py
+@@ -1166,7 +1166,9 @@ def _get_exc_class_and_code(exc_class_or_code):
+ 
+     @setupmethod
+     def errorhandler(self, code_or_exception):
+-        """A decorator that is used to register a function given an
++        """Register a function to handle errors by code or exception class.
++
++        A decorator that is used to register a function given an
+         error code.  Example::
+ 
+             @app.errorhandler(404)
+@@ -1179,21 +1181,6 @@ def page_not_found(error):
+             def special_exception_handler(error):
+                 return 'Database connection failed', 500
+ 
+-        You can also register a function as error handler without using
+-        the :meth:`errorhandler` decorator.  The following example is
+-        equivalent to the one above::
+-
+-            def page_not_found(error):
+-                return 'This page does not exist', 404
+-            app.error_handler_spec[None][404] = page_not_found
+-
+-        Setting error handlers via assignments to :attr:`error_handler_spec`
+-        however is discouraged as it requires fiddling with nested dictionaries
+
+======================================================================
+#32  [psf/requests]
+INTRODUCING #3846: initial attempt at `get_redirect_target`
+  https://github.com/psf/requests/pull/3846
+FIXING      #3969: fix handle of non-ascii location on redirects issue #3888
+  https://github.com/psf/requests/pull/3969
+FIX DIFF (source files, first 25 lines each):
+--- requests/sessions.py
+@@ -12,7 +12,7 @@
+ from datetime import datetime
+ 
+ from .auth import _basic_auth_str
+-from .compat import cookielib, OrderedDict, urljoin, urlparse
++from .compat import cookielib, is_py3, OrderedDict, urljoin, urlparse
+ from .cookies import (
+     cookiejar_from_dict, extract_cookies_to_jar, RequestsCookieJar, merge_cookies)
+ from .models import Request, PreparedRequest, DEFAULT_REDIRECT_LIMIT
+@@ -90,7 +90,16 @@ class SessionRedirectMixin(object):
+     def get_redirect_target(self, resp):
+         """Receives a Response. Returns a redirect URI or ``None``"""
+         if resp.is_redirect:
+-            return resp.headers['location']
++            location = resp.headers['location']
++            # Currently the underlying http module on py3 decode headers
++            # in latin1, but empirical evidence suggests that latin1 is very
++            # rarely used with non-ASCII characters in HTTP headers.
++            # It is more likely to get UTF8 header rather than latin1.
++            # This causes incorrect handling of UTF8 encoded location headers.
++            # To solve this, we re-encode the location in latin1.
++            if is_py3:
++                location = location.encode('latin1')
++            return to_native_string(location, 'utf8')
+         return None
+
+======================================================================
+#33  [pallets/flask]
+INTRODUCING #1431: Some cleanup for errorhandling refactor
+  https://github.com/pallets/flask/pull/1431
+FIXING      #2362: Remove error handler cache
+  https://github.com/pallets/flask/pull/2362
+FIX DIFF (source files, first 25 lines each):
+--- flask/app.py
+@@ -1484,32 +1484,28 @@ def url_defaults(self, f):
+         return f
+ 
+     def _find_error_handler(self, e):
+-        """Find a registered error handler for a request in this order:
++        """Return a registered error handler for an exception in this order:
+         blueprint handler for a specific code, app handler for a specific code,
+-        blueprint generic HTTPException handler, app generic HTTPException handler,
+-        and returns None if a suitable handler is not found.
++        blueprint handler for an exception class, app handler for an exception
++        class, or ``None`` if a suitable handler is not found.
+         """
+         exc_class, code = self._get_exc_class_and_code(type(e))
+ 
+-        def find_handler(handler_map):
++        for name, c in (
++            (request.blueprint, code), (None, code),
++            (request.blueprint, None), (None, None)
++        ):
++            handler_map = self.error_handler_spec.setdefault(name, {}).get(c)
++
+             if not handler_map:
+-                return
++                continue
+ 
+
+======================================================================
+#34  [pallets/flask]
+INTRODUCING #1621: Allow to specify subdomain and/or url_scheme in app.test_request_cont…
+  https://github.com/pallets/flask/pull/1621
+FIXING      #3232: Convert make_test_environ_builder into class (fixes #3207)
+  https://github.com/pallets/flask/pull/3232
+FIX DIFF (source files, first 25 lines each):
+--- flask/app.py
+@@ -2359,9 +2359,9 @@ def test_request_context(self, *args, **kwargs):
+         :param kwargs: other keyword arguments passed to
+             :class:`~werkzeug.test.EnvironBuilder`.
+         """
+-        from flask.testing import make_test_environ_builder
++        from flask.testing import EnvironBuilder
+ 
+-        builder = make_test_environ_builder(self, *args, **kwargs)
++        builder = EnvironBuilder(self, *args, **kwargs)
+ 
+         try:
+             return self.request_context(builder.get_environ())
+--- flask/testing.py
+@@ -9,8 +9,9 @@
+     :copyright: © 2010 by the Pallets team.
+     :license: BSD, see LICENSE for more details.
+ """
+-
++import warnings
+ import werkzeug
++import werkzeug.test
+ from contextlib import contextmanager
+ 
+ from click.testing import CliRunner
+@@ -21,11 +22,9 @@
+ from werkzeug.urls import url_parse
+ 
+ 
+-def make_test_environ_builder(
+-    app, path="/", base_url=None, subdomain=None, url_scheme=None, *args, **kwargs
+-):
+-    """Create a :class:`~werkzeug.test.EnvironBuilder`, taking some
+-    defaults from the application.
++class EnvironBuilder(werkzeug.test.EnvironBuilder):
++    """An :class:`~werkzeug.test.EnvironBuilder`, that takes defaults from the
++    application.
+ 
+     :param app: The Flask application to configure the environment from.
+
+======================================================================
+#35  [pallets/flask]
+INTRODUCING #1988: Properly remove f.name usage in send_file
+  https://github.com/pallets/flask/pull/1988
+FIXING      #2003: Fix error in send_file helper
+  https://github.com/pallets/flask/pull/2003
+FIX DIFF (source files, first 25 lines each):
+--- flask/helpers.py
+@@ -518,8 +518,8 @@ def send_file(filename_or_fp, mimetype=None, as_attachment=False,
+         if mimetype is None:
+             if attachment_filename is not None:
+                 raise ValueError(
+-                    'Unable to infer MIME-type from filename {!r}, please '
+-                    'pass one explicitly.'.format(mimetype_filename)
++                    'Unable to infer MIME-type from filename {0!r}, please '
++                    'pass one explicitly.'.format(attachment_filename)
+                 )
+             raise ValueError(
+                 'Unable to infer MIME-type because no filename is available. '
+
+======================================================================
+#36  [pallets/flask]
+INTRODUCING #2412: support passing environ to test client
+  https://github.com/pallets/flask/pull/2412
+FIXING      #3232: Convert make_test_environ_builder into class (fixes #3207)
+  https://github.com/pallets/flask/pull/3232
+FIX DIFF (source files, first 25 lines each):
+--- flask/app.py
+@@ -2359,9 +2359,9 @@ def test_request_context(self, *args, **kwargs):
+         :param kwargs: other keyword arguments passed to
+             :class:`~werkzeug.test.EnvironBuilder`.
+         """
+-        from flask.testing import make_test_environ_builder
++        from flask.testing import EnvironBuilder
+ 
+-        builder = make_test_environ_builder(self, *args, **kwargs)
++        builder = EnvironBuilder(self, *args, **kwargs)
+ 
+         try:
+             return self.request_context(builder.get_environ())
+--- flask/testing.py
+@@ -9,8 +9,9 @@
+     :copyright: © 2010 by the Pallets team.
+     :license: BSD, see LICENSE for more details.
+ """
+-
++import warnings
+ import werkzeug
++import werkzeug.test
+ from contextlib import contextmanager
+ 
+ from click.testing import CliRunner
+@@ -21,11 +22,9 @@
+ from werkzeug.urls import url_parse
+ 
+ 
+-def make_test_environ_builder(
+-    app, path="/", base_url=None, subdomain=None, url_scheme=None, *args, **kwargs
+-):
+-    """Create a :class:`~werkzeug.test.EnvironBuilder`, taking some
+-    defaults from the application.
++class EnvironBuilder(werkzeug.test.EnvironBuilder):
++    """An :class:`~werkzeug.test.EnvironBuilder`, that takes defaults from the
++    application.
+ 
+     :param app: The Flask application to configure the environment from.
+
+======================================================================
+#37  [psf/requests]
+INTRODUCING #2178: Add Session method to merge environment settings with per-request settings
+  https://github.com/psf/requests/pull/2178
+FIXING      #6074: Fix environment CA Bundle resolution
+  https://github.com/psf/requests/pull/6074
+FIX DIFF (source files, first 25 lines each):
+--- requests/sessions.py
+@@ -702,20 +702,27 @@ def merge_environment_settings(self, url, proxies, stream, verify, cert):
+             for (k, v) in env_proxies.items():
+                 proxies.setdefault(k, v)
+ 
+-            # Look for requests environment configuration and be compatible
+-            # with cURL.
++            # Look for requests environment configuration
++            # and be compatible with cURL.
+             if verify is True or verify is None:
+-                verify = (os.environ.get('REQUESTS_CA_BUNDLE') or
+-                          os.environ.get('CURL_CA_BUNDLE'))
++                verify = (
++                    os.environ.get('REQUESTS_CA_BUNDLE')
++                    or os.environ.get('CURL_CA_BUNDLE')
++                    or verify
++                )
+ 
+         # Merge all the kwargs.
+         proxies = merge_setting(proxies, self.proxies)
+         stream = merge_setting(stream, self.stream)
+         verify = merge_setting(verify, self.verify)
+         cert = merge_setting(cert, self.cert)
+ 
+-        return {'verify': verify, 'proxies': proxies, 'stream': stream,
+-                'cert': cert}
+
+======================================================================
+#38  [psf/requests]
+INTRODUCING #3979: improve proxy bypass on Windows 
+  https://github.com/psf/requests/pull/3979
+FIXING      #4377: #4373, fix possible winreg value type difference
+  https://github.com/psf/requests/pull/4377
+FIX DIFF (source files, first 25 lines each):
+--- requests/utils.py
+@@ -52,8 +52,10 @@ def proxy_bypass_registry(host):
+         try:
+             internetSettings = winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                 r'Software\Microsoft\Windows\CurrentVersion\Internet Settings')
+-            proxyEnable = winreg.QueryValueEx(internetSettings,
+-                                              'ProxyEnable')[0]
++            # ProxyEnable could be REG_SZ or REG_DWORD, normalizing it
++            proxyEnable = int(winreg.QueryValueEx(internetSettings,
++                                              'ProxyEnable')[0])
++            # ProxyOverride is almost always a string
+             proxyOverride = winreg.QueryValueEx(internetSettings,
+                                                 'ProxyOverride')[0]
+         except OSError:
+
+======================================================================
+#39  [pallets/flask]
+INTRODUCING #2450: Blueprint view function name should not contain dots
+  https://github.com/pallets/flask/pull/2450
+FIXING      #2730: Fix registering partials as view functions
+  https://github.com/pallets/flask/pull/2730
+FIX DIFF (source files, first 25 lines each):
+--- flask/blueprints.py
+@@ -201,7 +201,7 @@ def add_url_rule(self, rule, endpoint=None, view_func=None, **options):
+         """
+         if endpoint:
+             assert '.' not in endpoint, "Blueprint endpoints should not contain dots"
+-        if view_func:
++        if view_func and hasattr(view_func, '__name__'):
+             assert '.' not in view_func.__name__, "Blueprint view function name should not contain dots"
+         self.record(lambda s:
+             s.add_url_rule(rule, endpoint, view_func, **options))
+
+======================================================================
+#40  [pallets/flask]
+INTRODUCING #2358: JSON support for test client and Response
+  https://github.com/pallets/flask/pull/2358
+FIXING      #2665: Fix the bug of cache function in `get_json` method.
+  https://github.com/pallets/flask/pull/2665
+FIX DIFF (source files, first 25 lines each):
+--- flask/wrappers.py
+@@ -23,7 +23,7 @@ class JSONMixin(object):
+     .. versionadded:: 1.0
+     """
+ 
+-    _cached_json = Ellipsis
++    _cached_json = (Ellipsis, Ellipsis)
+ 
+     @property
+     def is_json(self):
+@@ -60,8 +60,8 @@ def get_json(self, force=False, silent=False, cache=True):
+         :param silent: Silence parsing errors and return ``None`` instead.
+         :param cache: Store the parsed JSON to return for subsequent calls.
+         """
+-        if cache and self._cached_json is not Ellipsis:
+-            return self._cached_json
++        if cache and self._cached_json[silent] is not Ellipsis:
++            return self._cached_json[silent]
+ 
+         if not (force or self.is_json):
+             return None
+@@ -77,11 +77,17 @@ def get_json(self, force=False, silent=False, cache=True):
+         except ValueError as e:
+             if silent:
+                 rv = None
++                if cache:

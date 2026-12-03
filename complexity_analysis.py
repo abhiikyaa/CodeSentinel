@@ -1,3 +1,4 @@
+import os
 import git
 import sqlite3
 from radon.complexity import cc_visit
@@ -5,18 +6,18 @@ from radon.complexity import cc_visit
 conn = sqlite3.connect("codesentinel.db")
 cur = conn.cursor()
 
-# Dono repos ke liye alag GitPython objects
 repos = {
-    "psf/requests": git.Repo("repos/requests"),
-    "pallets/flask": git.Repo("repos/flask")
+    "psf/requests": git.Repo(os.path.join("repos", "requests")),
+    "pallets/flask": git.Repo(os.path.join("repos", "flask")),
 }
 
-# changed_files table se saari files uthao, jinke saath unke PR ka repo_name aur sha bhi chahiye
+# Only .py files whose score is still NULL (retries the earlier failures)
 cur.execute("""
     SELECT cf.id, cf.pr_id, cf.filename, pr.repo_name, pr.merge_commit_sha
     FROM changed_files cf
-    JOIN pull_requests pr ON cf.pr_id = pr.pr_id
+    JOIN pull_requests pr ON cf.pr_id = pr.pr_id AND cf.repo_name = pr.repo_name
     WHERE pr.merge_commit_sha IS NOT NULL AND pr.merge_commit_sha != ''
+      AND cf.filename LIKE '%.py' AND cf.complexity_score IS NULL
 """)
 all_files = cur.fetchall()
 
@@ -28,37 +29,32 @@ skipped = 0
 for file_id, pr_id, filename, repo_name, sha in all_files:
     try:
         repo = repos[repo_name]
-        commit = repo.commit(sha)
 
-        # File ka content nikalo us commit pe
+        # merge commit clone mein na mile to PR ka last commit use karo
+        try:
+            commit = repo.commit(sha)
+        except Exception:
+            commit = repo.commit(f"refs/remotes/origin/pr/{pr_id}")
+
         file_content = commit.tree[filename].data_stream.read().decode("utf-8")
 
-        # Sirf .py files pe Radon chalega (baaki file types skip)
-        if not filename.endswith(".py"):
-            skipped += 1
-            continue
-
-        complexity_results = cc_visit(file_content)
-
-        if complexity_results:
-            total_complexity = sum(item.complexity for item in complexity_results)
-            avg_complexity = total_complexity / len(complexity_results)
+        results = cc_visit(file_content)
+        if results:
+            avg_complexity = sum(item.complexity for item in results) / len(results)
         else:
             avg_complexity = 0
 
-        # Database mein is file ki row update karo
-        cur.execute("""
-            UPDATE changed_files
-            SET complexity_score = ?
-            WHERE id = ?
-        """, (avg_complexity, file_id))
+        cur.execute(
+            "UPDATE changed_files SET complexity_score = ? WHERE id = ?",
+            (avg_complexity, file_id),
+        )
 
         count += 1
         if count % 100 == 0:
             print(f"Progress: {count} files done, {skipped} skipped")
             conn.commit()
 
-    except Exception as e:
+    except Exception:
         skipped += 1
         continue
 

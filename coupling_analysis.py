@@ -3,8 +3,14 @@ import os
 import sqlite3
 import networkx as nx
 
-def get_imports(file_path):
-    """Ek Python file ke andar ke saare imports nikalta hai"""
+# repo_name: (local folder, package name)
+REPOS = {
+    "psf/requests": ("requests", "requests"),
+    "pallets/flask": ("flask", "flask"),
+}
+
+
+def get_imports(file_path, package_name):
     with open(file_path, "r", encoding="utf-8") as f:
         try:
             tree = ast.parse(f.read())
@@ -15,107 +21,98 @@ def get_imports(file_path):
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
-                imports.append(alias.name)
+                if alias.name.split(".")[0] == package_name:
+                    imports.append(alias.name)
         elif isinstance(node, ast.ImportFrom):
+            internal = node.level > 0 or (
+                node.module and node.module.split(".")[0] == package_name
+            )
+            if not internal:
+                continue
             if node.module:
                 imports.append(node.module)
-
+            for alias in node.names:
+                imports.append(alias.name)
     return imports
 
-# # Test — ek known file pe try karo
-# test_imports = get_imports("repos/requests/src/requests/models.py")
-# print(test_imports)
 
 def get_all_py_files(repo_path):
-    """Poore repo mein saari .py files dhoondta hai"""
     py_files = []
     for root, dirs, files in os.walk(repo_path):
         for file in files:
             if file.endswith(".py"):
-                full_path = os.path.join(root, file)
-                py_files.append(full_path)
+                py_files.append(os.path.join(root, file))
     return py_files
 
 
-def build_dependency_graph(repo_path):
-    """Poore repo ka dependency graph banata hai"""
+def build_dependency_graph(repo_path, package_name):
     py_files = get_all_py_files(repo_path)
 
-    # Module-name se file-path ka mapping banao (jaise 'cookies' -> 'repos/requests/src/requests/cookies.py')
     module_to_file = {}
     for path in py_files:
-        module_name = os.path.splitext(os.path.basename(path))[0]  # sirf filename, bina .py ke
-        module_to_file[module_name] = path
+        name = os.path.splitext(os.path.basename(path))[0]
+        if name == "__init__":
+            name = os.path.basename(os.path.dirname(path))
+        module_to_file[name] = path
 
     graph = nx.DiGraph()
-
     for path in py_files:
-        graph.add_node(path)   # har file ek node hai
-
-        imports = get_imports(path)
-        for imp in imports:
-            # Import ka last part lo (jaise 'requests.cookies' se 'cookies')
-            imp_short = imp.split(".")[-1]
-
-            # Agar ye import kisi internal file se match karta hai, edge banao
-            if imp_short in module_to_file:
-                target_file = module_to_file[imp_short]
-                if target_file != path:   # khud ko import na kare
-                    graph.add_edge(path, target_file)
-
+        graph.add_node(path)
+        for imp in get_imports(path, package_name):
+            target = module_to_file.get(imp.split(".")[-1])
+            if target and target != path:
+                graph.add_edge(path, target)
     return graph
 
-# ---- Ab dono repos ke graphs banate hain ----
-graphs = {
-    "psf/requests": build_dependency_graph(os.path.join("repos", "requests")),
-    "pallets/flask": build_dependency_graph(os.path.join("repos", "flask"))
-}
+
+def normalize(rel_path, package_name):
+    """'src/requests/utils.py' aur 'requests/utils.py' dono -> 'requests/utils.py'"""
+    parts = rel_path.replace("\\", "/").split("/")
+    if package_name in parts:
+        parts = parts[parts.index(package_name):]
+    return "/".join(parts)
+
+
+# Dono repos ke graph aur lookup tables
+graphs = {}
+lookups = {}
+for repo_name, (folder, package) in REPOS.items():
+    root = os.path.join("repos", folder)
+    graph = build_dependency_graph(root, package)
+    graphs[repo_name] = graph
+    lookups[repo_name] = {
+        normalize(os.path.relpath(node, root), package): node
+        for node in graph.nodes
+    }
+    print(f"{repo_name}: {graph.number_of_nodes()} files, {graph.number_of_edges()} edges")
 
 conn = sqlite3.connect("codesentinel.db")
 cur = conn.cursor()
 
-# changed_files table se saari files uthao, unke repo_name ke saath
-cur.execute("""
-    SELECT cf.id, cf.filename, pr.repo_name
-    FROM changed_files cf
-    JOIN pull_requests pr ON cf.pr_id = pr.pr_id
-""")
-all_files = cur.fetchall()
+cur.execute("SELECT id, filename, repo_name FROM changed_files WHERE filename LIKE '%.py'")
+rows = cur.fetchall()
+print(f"Total {len(rows)} .py files process karni hain...")
 
-print(f"Total {len(all_files)} files process karni hain...")
+found = {r: 0 for r in REPOS}
+missing = {r: 0 for r in REPOS}
 
-count = 0
-skipped = 0
+for file_id, filename, repo_name in rows:
+    package = REPOS[repo_name][1]
+    node = lookups[repo_name].get(normalize(filename, package))
 
-for file_id, filename, repo_name in all_files:
-    try:
-        graph = graphs[repo_name]
+    if node:
+        score = graphs[repo_name].in_degree(node)
+        found[repo_name] += 1
+    else:
+        score = None   # file aaj ke repo mein nahi hai
+        missing[repo_name] += 1
 
-        # filename database mein forward-slash se hai (GitHub se aaya), use OS path mein convert karo
-        repo_folder = "requests" if repo_name == "psf/requests" else "flask"
-        # GitHub ka filename repo ke andar ka relative path hota hai, jaise 'src/requests/models.py'
-        possible_path = os.path.join("repos", repo_folder, *filename.split("/"))
-
-        if possible_path in graph.nodes:
-            coupling_score = graph.in_degree(possible_path)
-        else:
-            coupling_score = None   # file graph mein nahi mili (ho sakta hai delete ho gayi ho baad mein, ya non-.py file)
-
-        cur.execute("""
-            UPDATE changed_files
-            SET coupling_score = ?
-            WHERE id = ?
-        """, (coupling_score, file_id))
-
-        count += 1
-        if count % 200 == 0:
-            print(f"Progress: {count}/{len(all_files)} done, {skipped} not found")
-            conn.commit()
-
-    except Exception as e:
-        skipped += 1
-        continue
+    cur.execute("UPDATE changed_files SET coupling_score = ? WHERE id = ?",
+                (score, file_id))
 
 conn.commit()
 conn.close()
-print(f"Complete! {count} files processed, {skipped} errors.")
+
+for r in REPOS:
+    print(f"{r}: score mila = {found[r]}, NULL = {missing[r]}")
+print("Complete!")

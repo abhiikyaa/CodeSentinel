@@ -1,27 +1,27 @@
 id,repo,introducing_pr,fixing_pr,verdict,note
 1,pallets/flask,2668,2827,1,minor bug: tip shown when .env is a directory
-2,pallets/flask,3989,4230,?,diff cut - callback order logic not visible
-3,pallets/flask,5127,6096,?,checking history of the partition line
+2,pallets/flask,3989,4230,0,FP-mechanical: only wrapped calls with ensure_sync; callback order logic untouched
+3,pallets/flask,5127,6096,0,FP-wrong-introducer: code move in Sansio/IO split; real introducer is #2152
 4,pallets/flask,2031,2527,1,file.close in except RequestedRangeNotSatisfiable
-5,pallets/flask,3973,4230,0,blamed lines are type annotations
-6,psf/requests,1498,5087,,
-7,psf/requests,6154,6574,,
-8,psf/requests,2382,5810,,
-9,psf/requests,1816,5087,,
-10,psf/requests,1440,1643,,
-11,pallets/flask,2414,2963,,
-12,pallets/flask,2430,3232,,
-13,pallets/flask,3709,4560,,
-14,pallets/flask,5071,5389,,
-15,pallets/flask,5101,6096,,
-16,psf/requests,3865,4052,,
-17,psf/requests,3185,3526,,
-18,pallets/flask,2416,2939,,
-19,pallets/flask,4420,4572,,
-20,psf/requests,6091,6333,,
-21,psf/requests,909,3179,,
-22,pallets/flask,4283,4560,,
-23,psf/requests,1808,3591,,
+5,pallets/flask,3973,4230,0,FP-mechanical: blamed lines are type annotations (import cleanup)
+6,psf/requests,1498,5087,0,FP-mechanical: raise replaced by store in self._error; #1498 only wrapped IncompleteRead; 6-year gap
+7,psf/requests,6154,6574,0,FP-non-bug-fix: cosmetic typo in error message string; no behavior change
+8,psf/requests,2382,5810,0,FP-wrong-introducer: real behavior fix (NaN in json) but dumps line predates #2382; blame lands on later rename (json.dumps to complexjson.dumps in #2598)
+9,psf/requests,1816,5087,0,FP-mechanical: same fix as #6; raise replaced by store in self._error; #1816 re-raise logic was not the bug
+10,psf/requests,1440,1643,1,TP: #1440 wrote startswith on cookie.value without None check; #1643 adds the check (AttributeError on None)
+11,pallets/flask,2414,2963,?,fix is real behavior bug (Windows drive-letter colon in FLASK_APP path); #2414 is about .py extension for packages; likely wrong-introducer; verify with git log -S
+12,pallets/flask,2430,3232,0,FP-non-bug-fix: fix PR is refactor (function to class); issue #3207 is enhancement request with no bug label
+13,pallets/flask,3709,4560,0,FP-wrong-introducer: code moved to Scaffold in #3709; check originates in eae48d97 (older commit)
+14,pallets/flask,5071,5389,0,FP-non-bug-fix: fix only changes a type hint (FileSystemLoader to BaseLoader); #5071 rewrote annotations; no runtime change
+15,pallets/flask,5101,6096,0,FP-wrong-introducer: same fix as #3; testing.py host.partition originates in #5053; app.py partition originates in #2152; #5101 absent from -S history
+16,psf/requests,3865,4052,1,TP: #3865 made no_proxy a required arg in get_environ_proxies; #4052 (title: regression caused by commit 85400d8d) restores default None
+17,psf/requests,3185,3526,1,TP: #3185 (commit 4bf8866) added proxy_keys with all/all:// ahead of scheme keys in select_proxy; #3526 reorders so scheme proxy wins
+18,pallets/flask,2416,2939,1,TP (minor): load_dotenv returned None or unchecked value vs documented True/False; #2939 returns False and checks isfile; verify -S def load_dotenv
+19,pallets/flask,4420,4572,0,FP-non-bug-fix: fix is a mypy/lint workaround (TYPE_CHECKING guard); runtime import unchanged; introducer #4420 is correct
+20,psf/requests,6091,6333,0,FP-wrong-introducer + config-only: setup.py python_requires; "<4" predates #6091 (absent from git log -S history); #6091 only changed lower bound
+21,psf/requests,909,3179,1,TP (provisional): #909 added JSON encoding detection with len(self.content) and no None check; #3179 adds guard (TypeError on None content); verify git log -S
+22,pallets/flask,4283,4560,0,FP-mechanical: #4283 only added exception chaining (from None) to lines later deleted; same fix as #13; bug origin is eae48d97
+23,psf/requests,1808,3591,1,TP: #1808 first added prepared_request._cookies.update (git log -S); #3591 replaces with merge_cookies for cookielib compatibility
 24,psf/requests,2317,3969,,
 25,psf/requests,818,4987,,
 26,pallets/flask,5157,5161,,

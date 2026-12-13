@@ -9,33 +9,33 @@ id,repo,introducing_pr,fixing_pr,verdict,note
 8,psf/requests,2382,5810,0,FP-wrong-introducer: real behavior fix (NaN in json) but dumps line predates #2382; blame lands on later rename (json.dumps to complexjson.dumps in #2598)
 9,psf/requests,1816,5087,0,FP-mechanical: same fix as #6; raise replaced by store in self._error; #1816 re-raise logic was not the bug
 10,psf/requests,1440,1643,1,TP: #1440 wrote startswith on cookie.value without None check; #1643 adds the check (AttributeError on None)
-11,pallets/flask,2414,2963,?,fix is real behavior bug (Windows drive-letter colon in FLASK_APP path); #2414 is about .py extension for packages; likely wrong-introducer; verify with git log -S
+11,pallets/flask,2414,2963,1,TP: #2414 first added app_import_path.split(':' 1) (git log -S oldest hit); #2963 handles Windows drive-letter colon
 12,pallets/flask,2430,3232,0,FP-non-bug-fix: fix PR is refactor (function to class); issue #3207 is enhancement request with no bug label
 13,pallets/flask,3709,4560,0,FP-wrong-introducer: code moved to Scaffold in #3709; check originates in eae48d97 (older commit)
 14,pallets/flask,5071,5389,0,FP-non-bug-fix: fix only changes a type hint (FileSystemLoader to BaseLoader); #5071 rewrote annotations; no runtime change
 15,pallets/flask,5101,6096,0,FP-wrong-introducer: same fix as #3; testing.py host.partition originates in #5053; app.py partition originates in #2152; #5101 absent from -S history
 16,psf/requests,3865,4052,1,TP: #3865 made no_proxy a required arg in get_environ_proxies; #4052 (title: regression caused by commit 85400d8d) restores default None
 17,psf/requests,3185,3526,1,TP: #3185 (commit 4bf8866) added proxy_keys with all/all:// ahead of scheme keys in select_proxy; #3526 reorders so scheme proxy wins
-18,pallets/flask,2416,2939,1,TP (minor): load_dotenv returned None or unchecked value vs documented True/False; #2939 returns False and checks isfile; verify -S def load_dotenv
+18,pallets/flask,2416,2939,1,TP (minor): #2416 first added load_dotenv (git log -S); #2939 fixes inconsistent return type
 19,pallets/flask,4420,4572,0,FP-non-bug-fix: fix is a mypy/lint workaround (TYPE_CHECKING guard); runtime import unchanged; introducer #4420 is correct
 20,psf/requests,6091,6333,0,FP-wrong-introducer + config-only: setup.py python_requires; "<4" predates #6091 (absent from git log -S history); #6091 only changed lower bound
-21,psf/requests,909,3179,1,TP (provisional): #909 added JSON encoding detection with len(self.content) and no None check; #3179 adds guard (TypeError on None content); verify git log -S
+21,psf/requests,909,3179,1,TP: #909 first added len(self.content) > 3 (commit 4decc798 title matches #909); #3179 adds None guard (TypeError on None content)
 22,pallets/flask,4283,4560,0,FP-mechanical: #4283 only added exception chaining (from None) to lines later deleted; same fix as #13; bug origin is eae48d97
 23,psf/requests,1808,3591,1,TP: #1808 first added prepared_request._cookies.update (git log -S); #3591 replaces with merge_cookies for cookielib compatibility
-24,psf/requests,2317,3969,,
-25,psf/requests,818,4987,,
-26,pallets/flask,5157,5161,,
-27,pallets/flask,1848,2825,,
-28,psf/requests,1846,6963,,
-29,psf/requests,833,4987,,
-30,pallets/flask,3971,5161,,
-31,pallets/flask,1291,2350,,
-32,psf/requests,3846,3969,,
-33,pallets/flask,1431,2362,,
-34,pallets/flask,1621,3232,,
-35,pallets/flask,1988,2003,,
-36,pallets/flask,2412,3232,,
-37,psf/requests,2178,6074,,
-38,psf/requests,3979,4377,,
-39,pallets/flask,2450,2730,,
-40,pallets/flask,2358,2665,,
+24,psf/requests,2317,3969,0,FP-mechanical: blame lands on compat import line (builtin_str removed by #2317); real bug is latent (non-ASCII Location never handled)
+25,psf/requests,818,4987,0,FP-non-bug-fix: fix PR changes only docstrings/doctests across 6 files; introducer #818 is also docstring work; no runtime behavior involved
+26,pallets/flask,5157,5161,1,TP: #5157 (commit 84e11a1e) replaced pkgutil with importlib.util.find_spec in get_root_path; #5161 adds try/except for ImportError/ValueError
+27,pallets/flask,1848,2825,0,FP-non-bug-fix: introducer #1848 correct (get_version) but fix is enhancement (add Werkzeug version); issue #2824 has only cli label no bug label
+28,psf/requests,1846,6963,0,FP-mechanical: real security fix (CVE-2024-47081) but blamed lines are try/except KeyError (dead-code cleanup); vulnerable netloc.split line comes from #2936 (git log -S)
+29,psf/requests,833,4987,0,FP-non-bug-fix: same docstring/doctest-only fix as #25 (fixing PR #4987); no runtime behavior involved
+30,pallets/flask,3971,5161,0,FP-wrong-introducer: #3971 moved get_root_path to helpers; find_spec line (the bug) is #5157's (see #26); #3971 absent from git log -S find_spec history
+31,pallets/flask,1291,2350,0,FP-non-bug-fix: blamed lines are errorhandler docstring text; #2350 only improves KeyError message for unknown codes (same exception type); no behavior defect
+32,psf/requests,3846,3969,0,FP-wrong-introducer: #3846 extracted get_redirect_target (refactor); latin1 handling never existed before #3969 (git log -S latin1 shows only fix commit); latent bug
+33,pallets/flask,1431,2362,0,FP-wrong-introducer: real bug fix (stale cached error handlers) but cache line added by 8c054f04 in #1291; #1431 only cleaned up that code
+34,pallets/flask,1621,3232,0,FP-non-bug-fix: same refactor as #12 (function to class); issue #3207 is enhancement request with no bug label
+35,pallets/flask,1988,2003,1,TP: #1988 (71e10be2) introduced mimetype_filename (git log -S oldest hit); error message referenced it where undefined (NameError); #2003 fixes
+36,pallets/flask,2412,3232,0,FP-non-bug-fix: same refactor as #12 and #34 (fixing PR #3232); issue #3207 is enhancement request with no bug label
+37,psf/requests,2178,6074,0,FP-wrong-introducer (moderate confidence): real fix (verify=True lost when env CA vars unset); condition verify is True or verify is None first added by #2115 (git log -S); #2178 consolidated env checks
+38,psf/requests,3979,4377,1,TP: #3979 added proxy_bypass_registry assuming ProxyEnable is always int (REG_DWORD); REG_SZ value broke the boolean check; #4377 adds int() normalization
+39,pallets/flask,2450,2730,1,TP: #2450 added assert on view_func.__name__ (message matches PR title) without hasattr guard; functools.partial has no __name__ (AttributeError); #2730 adds the guard
+40,pallets/flask,2358,2665,0,FP-wrong-introducer: real fix (get_json cache ignores silent) but _cached_json first added by 96417493 (Added request.get_json); #2358 moved code into JSONMixin
